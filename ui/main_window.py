@@ -1,1 +1,175 @@
-"""Главное окно приложения с реестром СКЗИ."""
+"""Главное окно приложения с реестром СКЗИ (требование R2)."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import messagebox, ttk
+from typing import Any
+
+import db
+from ui.login_window import center_window
+
+
+class MainWindow(ttk.Frame):
+    """Главное окно с таблицей реестра СКЗИ и панелью действий."""
+
+    COLUMNS: tuple[tuple[str, str, int], ...] = (
+        ("type", "Тип", 130),
+        ("name", "Наименование", 200),
+        ("serial", "Серийный номер", 145),
+        ("cert_end", "Сертификат до", 115),
+        ("status", "Статус", 105),
+        ("owner", "Владелец", 210),
+        ("issue_date", "Дата выдачи", 105),
+    )
+
+    def __init__(self, master: tk.Tk, current_user: dict[str, Any]) -> None:
+        super().__init__(master, padding=12)
+        self._root = master
+        self._current_user = current_user
+        self._records_by_id: dict[int, dict[str, Any]] = {}
+
+        self._root.title(f"Учёт СКЗИ — {current_user['fio']}")
+        self._root.resizable(True, True)
+        self._root.minsize(920, 520)
+        center_window(self._root, 1080, 600)
+
+        self._status_var = tk.StringVar(value="")
+
+        self._build_ui()
+        self.pack(fill=tk.BOTH, expand=True)
+        self.refresh_table()
+
+    def _build_ui(self) -> None:
+        header = ttk.Frame(self)
+        header.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Label(
+            header,
+            text="Реестр средств криптографической защиты информации (СКЗИ)",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(side=tk.LEFT)
+
+        ttk.Label(
+            header,
+            text=f"Пользователь: {self._current_user['fio']}",
+            font=("Segoe UI", 9),
+        ).pack(side=tk.RIGHT)
+
+        toolbar = ttk.Frame(self)
+        toolbar.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Button(toolbar, text="Удалить", command=self._delete_selected).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
+        ttk.Button(toolbar, text="Обновить", command=self.refresh_table).pack(side=tk.RIGHT)
+
+        table_frame = ttk.Frame(self)
+        table_frame.pack(fill=tk.BOTH, expand=True)
+
+        col_ids = [col[0] for col in self.COLUMNS]
+        self._tree = ttk.Treeview(
+            table_frame,
+            columns=col_ids,
+            show="headings",
+            selectmode="browse",
+        )
+
+        for col_id, heading, width in self.COLUMNS:
+            self._tree.heading(col_id, text=heading)
+            anchor = tk.CENTER if col_id in ("cert_end", "status", "issue_date") else tk.W
+            self._tree.column(col_id, width=width, minwidth=80, anchor=anchor)
+
+        y_scroll = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, command=self._tree.yview)
+        x_scroll = ttk.Scrollbar(table_frame, orient=tk.HORIZONTAL, command=self._tree.xview)
+        self._tree.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+
+        self._tree.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+        x_scroll.grid(row=1, column=0, sticky="ew")
+        table_frame.rowconfigure(0, weight=1)
+        table_frame.columnconfigure(0, weight=1)
+
+        status_bar = ttk.Label(
+            self,
+            textvariable=self._status_var,
+            anchor=tk.W,
+            relief=tk.SUNKEN,
+            padding=(6, 3),
+        )
+        status_bar.pack(fill=tk.X, pady=(8, 0))
+
+    def _get_selected_record(self) -> dict[str, Any] | None:
+        selected = self._tree.selection()
+        if not selected:
+            return None
+        return self._records_by_id.get(int(selected[0]))
+
+    def refresh_table(self) -> None:
+        """Обновляет таблицу СКЗИ актуальными данными из базы данных."""
+        try:
+            records = db.get_skzi()
+        except db.DatabaseError as exc:
+            messagebox.showerror("Ошибка загрузки данных", str(exc), parent=self._root)
+            return
+
+        self._tree.delete(*self._tree.get_children())
+        self._records_by_id.clear()
+
+        for item in records:
+            item_id = int(item["id"])
+            self._records_by_id[item_id] = item
+            self._tree.insert(
+                "",
+                tk.END,
+                iid=str(item_id),
+                values=(
+                    item["type"],
+                    item["name"],
+                    item["serial"],
+                    item["cert_end"],
+                    item["status"],
+                    item["owner_fio"] or "—",
+                    item["issue_date"] or "—",
+                ),
+            )
+
+        org = db.load_config()["organization"]
+        self._status_var.set(f"Записей в реестре: {len(records)}  |  Организация: {org}")
+
+    def _delete_selected(self) -> None:
+        record = self._get_selected_record()
+        if record is None:
+            messagebox.showinfo(
+                "Удаление СКЗИ",
+                "Выберите запись СКЗИ в таблице.",
+                parent=self._root,
+            )
+            return
+
+        if record["status"] == db.STATUS_ISSUED:
+            messagebox.showwarning(
+                "Удаление запрещено",
+                "Нельзя удалить СКЗИ в статусе «Выдано» "
+                "(на запись ссылается акт выдачи).\n"
+                "Сначала выполните приём СКЗИ обратно.",
+                parent=self._root,
+            )
+            return
+
+        confirmed = messagebox.askyesno(
+            "Подтверждение удаления",
+            f"Удалить запись СКЗИ «{record['name']}» (серийный № {record['serial']})?",
+            parent=self._root,
+        )
+        if not confirmed:
+            return
+
+        try:
+            db.delete_skzi(int(record["id"]))
+        except db.DatabaseError as exc:
+            messagebox.showerror("Ошибка удаления", str(exc), parent=self._root)
+            return
+
+        self.refresh_table()

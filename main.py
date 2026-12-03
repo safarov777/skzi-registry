@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 from typing import Any
 
 from ui.login_window import LoginWindow
+from ui.main_window import MainWindow
 
 
 def main() -> None:
@@ -17,12 +18,7 @@ def main() -> None:
         style.theme_use("vista")
 
     def on_login_success(user: dict[str, Any]) -> None:
-        messagebox.showinfo(
-            "Успешный вход",
-            f"Добро пожаловать, {user['fio']}!",
-            parent=root,
-        )
-        root.destroy()
+        MainWindow(root, current_user=user)
 
     LoginWindow(root, on_success=on_login_success)
     root.mainloop()
