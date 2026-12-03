@@ -191,3 +191,22 @@ def delete_skzi(skzi_id: int, db_path: str | None = None) -> None:
         ) from exc
     except sqlite3.Error as exc:
         raise DatabaseError(f"Ошибка удаления СКЗИ: {exc}") from exc
+
+
+def authenticate_user(
+    login: str,
+    password: str,
+    db_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Проверяет логин и пароль по таблице users и возвращает данные пользователя."""
+    sql = """
+        SELECT id, fio, department, position, login
+        FROM users
+        WHERE login = ? AND password = ?
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            row = conn.execute(sql, (login, password)).fetchone()
+            return dict(row) if row is not None else None
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка проверки учётных данных: {exc}") from exc
