@@ -9,6 +9,7 @@ from typing import Any
 import db
 from ui.login_window import center_window
 from ui.skzi_form import SkziForm
+from ui.user_form import UsersWindow
 
 
 class MainWindow(ttk.Frame):
@@ -69,6 +70,11 @@ class MainWindow(ttk.Frame):
             padx=(0, 6),
         )
         ttk.Button(toolbar, text="Удалить", command=self._delete_selected).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
+        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
+        ttk.Button(toolbar, text="Пользователи", command=self._open_users).pack(
             side=tk.LEFT,
             padx=(0, 6),
         )
@@ -142,6 +148,9 @@ class MainWindow(ttk.Frame):
             return
 
         SkziForm(self._root, on_saved=self.refresh_table, record=record)
+
+    def _open_users(self) -> None:
+        UsersWindow(self._root, on_changed=self.refresh_table)
 
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""

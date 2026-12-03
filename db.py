@@ -216,3 +216,79 @@ def authenticate_user(
             return dict(row) if row is not None else None
     except sqlite3.Error as exc:
         raise DatabaseError(f"Ошибка проверки учётных данных: {exc}") from exc
+
+
+def get_users(db_path: str | None = None) -> list[dict[str, Any]]:
+    """Возвращает список всех пользователей из таблицы users."""
+    sql = """
+        SELECT id, fio, department, position, login
+        FROM users
+        ORDER BY fio
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(sql).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка чтения справочника пользователей: {exc}") from exc
+
+
+def add_user(
+    fio: str,
+    department: str,
+    position: str,
+    login: str,
+    password: str,
+    db_path: str | None = None,
+) -> int:
+    """Добавляет нового пользователя в таблицу users."""
+    sql = """
+        INSERT INTO users (fio, department, position, login, password)
+        VALUES (?, ?, ?, ?, ?)
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            with conn:
+                cursor = conn.execute(sql, (fio, department, position, login, password))
+                return int(cursor.lastrowid)
+    except sqlite3.IntegrityError as exc:
+        if "login" in str(exc).lower() or "unique" in str(exc).lower():
+            raise DatabaseError(f"Пользователь с логином «{login}» уже существует.") from exc
+        raise DatabaseError(f"Ошибка целостности данных при добавлении пользователя: {exc}") from exc
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка добавления пользователя: {exc}") from exc
+
+
+def update_user(
+    user_id: int,
+    fio: str,
+    department: str,
+    position: str,
+    login: str,
+    password: str = "",
+    db_path: str | None = None,
+) -> None:
+    """Обновляет данные пользователя (пароль обновляется, только если указан новый)."""
+    try:
+        with closing(get_connection(db_path)) as conn:
+            with conn:
+                if password:
+                    cursor = conn.execute(
+                        "UPDATE users SET fio = ?, department = ?, position = ?, "
+                        "login = ?, password = ? WHERE id = ?",
+                        (fio, department, position, login, password, user_id),
+                    )
+                else:
+                    cursor = conn.execute(
+                        "UPDATE users SET fio = ?, department = ?, position = ?, "
+                        "login = ? WHERE id = ?",
+                        (fio, department, position, login, user_id),
+                    )
+                if cursor.rowcount == 0:
+                    raise DatabaseError("Пользователь не найден в базе данных.")
+    except sqlite3.IntegrityError as exc:
+        if "login" in str(exc).lower() or "unique" in str(exc).lower():
+            raise DatabaseError(f"Пользователь с логином «{login}» уже существует.") from exc
+        raise DatabaseError(f"Ошибка целостности данных при обновлении пользователя: {exc}") from exc
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка обновления пользователя: {exc}") from exc
