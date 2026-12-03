@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# База данных SQLite
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Акты выдачи СКЗИ (содержат персональные данные)
+acts/*.txt
+
+# Временные файлы и IDE
+*.tmp
+*.log
+.vscode/
+.idea/
