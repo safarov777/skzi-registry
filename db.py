@@ -292,3 +292,75 @@ def update_user(
         raise DatabaseError(f"Ошибка целостности данных при обновлении пользователя: {exc}") from exc
     except sqlite3.Error as exc:
         raise DatabaseError(f"Ошибка обновления пользователя: {exc}") from exc
+
+
+def _next_act_number(conn: sqlite3.Connection, act_date: str) -> str:
+    """Генерирует следующий номер акта в формате АКТ-ГГГГ-NNN."""
+    year = act_date[:4]
+    prefix = f"АКТ-{year}-"
+    rows = conn.execute(
+        "SELECT act_number FROM acts WHERE act_number LIKE ?",
+        (f"{prefix}%",),
+    ).fetchall()
+
+    max_seq = 0
+    for row in rows:
+        suffix = str(row["act_number"])[len(prefix):]
+        if suffix.isdigit():
+            max_seq = max(max_seq, int(suffix))
+
+    return f"{prefix}{max_seq + 1:03d}"
+
+
+def issue_skzi(
+    skzi_id: int,
+    user_id: int,
+    issue_date: str,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Выдаёт СКЗИ пользователю, меняет статус на «Выдано» и регистрирует акт в БД."""
+    try:
+        with closing(get_connection(db_path)) as conn:
+            skzi_row = conn.execute(
+                "SELECT id, type, name, serial, cert_end, status FROM skzi WHERE id = ?",
+                (skzi_id,),
+            ).fetchone()
+            if skzi_row is None:
+                raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+            if skzi_row["status"] != STATUS_IN_STOCK:
+                raise DatabaseError("Выдача невозможна: выбранное СКЗИ уже выдано.")
+
+            user_row = conn.execute(
+                "SELECT id, fio, department, position FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if user_row is None:
+                raise DatabaseError("Выбранный пользователь не найден в базе данных.")
+
+            act_number = _next_act_number(conn, issue_date)
+
+            with conn:
+                conn.execute(
+                    "UPDATE skzi SET status = ?, owner_id = ?, issue_date = ? WHERE id = ?",
+                    (STATUS_ISSUED, user_id, issue_date, skzi_id),
+                )
+                conn.execute(
+                    "INSERT INTO acts (act_number, act_date, user_id, skzi_id) "
+                    "VALUES (?, ?, ?, ?)",
+                    (act_number, issue_date, user_id, skzi_id),
+                )
+
+            return {
+                "act_number": act_number,
+                "act_date": issue_date,
+                "organization": load_config()["organization"],
+                "user_fio": user_row["fio"],
+                "user_department": user_row["department"],
+                "user_position": user_row["position"],
+                "skzi_type": skzi_row["type"],
+                "skzi_name": skzi_row["name"],
+                "skzi_serial": skzi_row["serial"],
+                "skzi_cert_end": skzi_row["cert_end"],
+            }
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка при оформлении выдачи СКЗИ: {exc}") from exc

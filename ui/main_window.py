@@ -7,6 +7,7 @@ from tkinter import messagebox, ttk
 from typing import Any
 
 import db
+from ui.act_window import IssueSkziDialog
 from ui.login_window import center_window
 from ui.skzi_form import SkziForm
 from ui.user_form import UsersWindow
@@ -70,6 +71,11 @@ class MainWindow(ttk.Frame):
             padx=(0, 6),
         )
         ttk.Button(toolbar, text="Удалить", command=self._delete_selected).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
+        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
+        ttk.Button(toolbar, text="Выдать СКЗИ", command=self._issue_selected).pack(
             side=tk.LEFT,
             padx=(0, 6),
         )
@@ -151,6 +157,39 @@ class MainWindow(ttk.Frame):
 
     def _open_users(self) -> None:
         UsersWindow(self._root, on_changed=self.refresh_table)
+
+    def _issue_selected(self) -> None:
+        record = self._get_selected_record()
+        if record is None:
+            messagebox.showinfo(
+                "Выдача СКЗИ",
+                "Выберите запись СКЗИ со статусом «На складе».",
+                parent=self._root,
+            )
+            return
+
+        if record["status"] != db.STATUS_IN_STOCK:
+            messagebox.showwarning(
+                "Выдача невозможна",
+                "Выбранное СКЗИ уже выдано пользователю.",
+                parent=self._root,
+            )
+            return
+
+        IssueSkziDialog(
+            self._root,
+            skzi_record=record,
+            current_user=self._current_user,
+            on_issued=self._on_skzi_issued,
+        )
+
+    def _on_skzi_issued(self, act_data: dict[str, Any]) -> None:
+        self.refresh_table()
+        messagebox.showinfo(
+            "СКЗИ выдано",
+            f"Оформлена выдача СКЗИ (акт № {act_data['act_number']}).",
+            parent=self._root,
+        )
 
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""
