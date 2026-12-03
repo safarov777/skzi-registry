@@ -43,8 +43,11 @@ class MainWindow(ttk.Frame):
         center_window(self._root, 1080, 600)
 
         self._status_var = tk.StringVar(value="")
+        self._search_var = tk.StringVar(value="")
+        self._type_filter_var = tk.StringVar(value="Все")
 
         self._build_ui()
+        self._search_var.trace_add("write", self._on_filter_change)
         self.pack(fill=tk.BOTH, expand=True)
         self.refresh_table()
 
@@ -98,6 +101,28 @@ class MainWindow(ttk.Frame):
             padx=(0, 6),
         )
         ttk.Button(toolbar, text="Обновить", command=self.refresh_table).pack(side=tk.RIGHT)
+
+        filter_bar = ttk.Frame(self)
+        filter_bar.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Label(filter_bar, text="Поиск по ФИО владельца:").pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Entry(filter_bar, textvariable=self._search_var, width=28).pack(
+            side=tk.LEFT,
+            padx=(0, 14),
+        )
+
+        ttk.Label(filter_bar, text="Тип СКЗИ:").pack(side=tk.LEFT, padx=(0, 6))
+        type_combo = ttk.Combobox(
+            filter_bar,
+            textvariable=self._type_filter_var,
+            values=("Все", *db.SKZI_TYPES),
+            state="readonly",
+            width=18,
+        )
+        type_combo.pack(side=tk.LEFT, padx=(0, 10))
+        type_combo.bind("<<ComboboxSelected>>", self._on_type_selected)
+
+        ttk.Button(filter_bar, text="Сбросить", command=self._reset_filters).pack(side=tk.LEFT)
 
         table_frame = ttk.Frame(self)
         table_frame.pack(fill=tk.BOTH, expand=True)
@@ -254,10 +279,26 @@ class MainWindow(ttk.Frame):
             parent=self._root,
         )
 
+    def _on_filter_change(self, *_args: object) -> None:
+        self.refresh_table()
+
+    def _on_type_selected(self, _event: tk.Event[tk.Misc]) -> None:
+        self.refresh_table()
+
+    def _reset_filters(self) -> None:
+        self._type_filter_var.set("Все")
+        if self._search_var.get():
+            self._search_var.set("")
+        else:
+            self.refresh_table()
+
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""
         try:
-            records = db.get_skzi()
+            records = db.get_skzi(
+                owner_query=self._search_var.get(),
+                skzi_type=self._type_filter_var.get(),
+            )
         except db.DatabaseError as exc:
             messagebox.showerror("Ошибка загрузки данных", str(exc), parent=self._root)
             return

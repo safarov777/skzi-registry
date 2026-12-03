@@ -70,8 +70,12 @@ def get_connection(db_path: str | None = None) -> sqlite3.Connection:
         raise DatabaseError(f"Не удалось подключиться к базе данных: {exc}") from exc
 
 
-def get_skzi(db_path: str | None = None) -> list[dict[str, Any]]:
-    """Возвращает список всех записей СКЗИ с ФИО владельца."""
+def get_skzi(
+    owner_query: str = "",
+    skzi_type: str = "",
+    db_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Возвращает записи СКЗИ с ФИО владельца и опциональной фильтрацией по владельцу и типу."""
     sql = """
         SELECT
             s.id,
@@ -85,14 +89,30 @@ def get_skzi(db_path: str | None = None) -> list[dict[str, Any]]:
             s.issue_date
         FROM skzi s
         LEFT JOIN users u ON u.id = s.owner_id
-        ORDER BY s.id
     """
+    params: list[Any] = []
+    clean_type = skzi_type.strip()
+    if clean_type and clean_type != "Все":
+        sql += " WHERE s.type = ?"
+        params.append(clean_type)
+
+    sql += " ORDER BY s.id"
+
     try:
         with closing(get_connection(db_path)) as conn:
-            rows = conn.execute(sql).fetchall()
-            return [dict(row) for row in rows]
+            rows = [dict(row) for row in conn.execute(sql, params).fetchall()]
     except sqlite3.Error as exc:
         raise DatabaseError(f"Ошибка чтения реестра СКЗИ: {exc}") from exc
+
+    query_folded = owner_query.strip().casefold()
+    if query_folded:
+        rows = [
+            item
+            for item in rows
+            if query_folded in (item["owner_fio"] or "").casefold()
+        ]
+
+    return rows
 
 
 def add_skzi(
