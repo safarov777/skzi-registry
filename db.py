@@ -1,1 +1,193 @@
-"""Подключение к БД SQLite и функции работы с данными."""
+"""Подключение к базе данных SQLite и функции работы с данными «Учёт СКЗИ»."""
+
+from __future__ import annotations
+
+from contextlib import closing
+import json
+import os
+import sqlite3
+from typing import Any
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+
+SKZI_TYPES: tuple[str, ...] = ("токен", "криптопровайдер", "лицензия")
+STATUS_IN_STOCK = "На складе"
+STATUS_ISSUED = "Выдано"
+
+
+class DatabaseError(Exception):
+    """Ошибка доступа или целостности базы данных."""
+
+
+def load_config() -> dict[str, str]:
+    """Читает config.json (включая UTF-8 с BOM), возвращая значения по умолчанию при ошибке."""
+    defaults = {
+        "db_path": "skzi.db",
+        "organization": "ООО «КриптоЗащита»",
+    }
+    if not os.path.isfile(CONFIG_PATH):
+        return defaults
+
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return defaults
+
+    if isinstance(data, dict):
+        if isinstance(data.get("db_path"), str) and data["db_path"].strip():
+            defaults["db_path"] = data["db_path"].strip()
+        if isinstance(data.get("organization"), str) and data["organization"].strip():
+            defaults["organization"] = data["organization"].strip()
+
+    return defaults
+
+
+def get_db_path() -> str:
+    """Возвращает абсолютный путь к файлу БД SQLite."""
+    raw_path = load_config()["db_path"]
+    if os.path.isabs(raw_path):
+        return raw_path
+    return os.path.abspath(os.path.join(BASE_DIR, raw_path))
+
+
+def get_connection(db_path: str | None = None) -> sqlite3.Connection:
+    """Открывает соединение с существующей БД SQLite с включённой проверкой внешних ключей."""
+    target_path = os.path.abspath(db_path) if db_path else get_db_path()
+    if not os.path.isfile(target_path):
+        raise DatabaseError(
+            f"Файл базы данных не найден: {target_path}\n"
+            "Создайте базу данных командой: python init_db.py"
+        )
+
+    try:
+        conn = sqlite3.connect(target_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Не удалось подключиться к базе данных: {exc}") from exc
+
+
+def get_skzi(db_path: str | None = None) -> list[dict[str, Any]]:
+    """Возвращает список всех записей СКЗИ с ФИО владельца."""
+    sql = """
+        SELECT
+            s.id,
+            s.type,
+            s.name,
+            s.serial,
+            s.cert_end,
+            s.status,
+            s.owner_id,
+            u.fio AS owner_fio,
+            s.issue_date
+        FROM skzi s
+        LEFT JOIN users u ON u.id = s.owner_id
+        ORDER BY s.id
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(sql).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка чтения реестра СКЗИ: {exc}") from exc
+
+
+def add_skzi(
+    skzi_type: str,
+    name: str,
+    serial: str,
+    cert_end: str,
+    db_path: str | None = None,
+) -> int:
+    """Добавляет новую запись СКЗИ со статусом «На складе»."""
+    sql = """
+        INSERT INTO skzi (type, name, serial, cert_end, status)
+        VALUES (?, ?, ?, ?, ?)
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            with conn:
+                cursor = conn.execute(
+                    sql,
+                    (skzi_type, name, serial, cert_end, STATUS_IN_STOCK),
+                )
+                return int(cursor.lastrowid)
+    except sqlite3.IntegrityError as exc:
+        if "serial" in str(exc).lower() or "unique" in str(exc).lower():
+            raise DatabaseError(
+                f"СКЗИ с серийным номером «{serial}» уже существует в реестре."
+            ) from exc
+        raise DatabaseError(f"Ошибка целостности данных при добавлении СКЗИ: {exc}") from exc
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка добавления СКЗИ: {exc}") from exc
+
+
+def update_skzi(
+    skzi_id: int,
+    skzi_type: str,
+    name: str,
+    serial: str,
+    cert_end: str,
+    db_path: str | None = None,
+) -> None:
+    """Обновляет основные реквизиты записи СКЗИ."""
+    sql = """
+        UPDATE skzi
+        SET type = ?, name = ?, serial = ?, cert_end = ?
+        WHERE id = ?
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            with conn:
+                cursor = conn.execute(sql, (skzi_type, name, serial, cert_end, skzi_id))
+                if cursor.rowcount == 0:
+                    raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+    except sqlite3.IntegrityError as exc:
+        if "serial" in str(exc).lower() or "unique" in str(exc).lower():
+            raise DatabaseError(
+                f"СКЗИ с серийным номером «{serial}» уже существует в реестре."
+            ) from exc
+        raise DatabaseError(f"Ошибка целостности данных при обновлении СКЗИ: {exc}") from exc
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка обновления СКЗИ: {exc}") from exc
+
+
+def delete_skzi(skzi_id: int, db_path: str | None = None) -> None:
+    """Удаляет запись СКЗИ (запрещено для выданных СКЗИ и записей с актами)."""
+    try:
+        with closing(get_connection(db_path)) as conn:
+            row = conn.execute(
+                "SELECT status FROM skzi WHERE id = ?",
+                (skzi_id,),
+            ).fetchone()
+            if row is None:
+                raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+
+            if row["status"] == STATUS_ISSUED:
+                raise DatabaseError(
+                    "Нельзя удалить СКЗИ в статусе «Выдано» "
+                    "(на запись ссылается акт выдачи).\n"
+                    "Сначала выполните «Принять обратно»."
+                )
+
+            act_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM acts WHERE skzi_id = ?",
+                (skzi_id,),
+            ).fetchone()
+            if act_row and act_row["cnt"] > 0:
+                raise DatabaseError(
+                    "Нельзя удалить СКЗИ: в истории сохранены акты выдачи, "
+                    "ссылающиеся на эту запись (ограничение внешнего ключа)."
+                )
+
+            with conn:
+                conn.execute("DELETE FROM skzi WHERE id = ?", (skzi_id,))
+    except sqlite3.IntegrityError as exc:
+        raise DatabaseError(
+            "Удаление невозможно: на запись СКЗИ ссылаются акты выдачи."
+        ) from exc
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка удаления СКЗИ: {exc}") from exc
