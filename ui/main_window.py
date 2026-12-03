@@ -8,6 +8,7 @@ from typing import Any
 
 import db
 from ui.login_window import center_window
+from ui.skzi_form import SkziForm
 
 
 class MainWindow(ttk.Frame):
@@ -59,6 +60,14 @@ class MainWindow(ttk.Frame):
         toolbar = ttk.Frame(self)
         toolbar.pack(fill=tk.X, pady=(0, 8))
 
+        ttk.Button(toolbar, text="Добавить СКЗИ", command=self._add_skzi).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
+        ttk.Button(toolbar, text="Редактировать", command=self._edit_selected).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
         ttk.Button(toolbar, text="Удалить", command=self._delete_selected).pack(
             side=tk.LEFT,
             padx=(0, 6),
@@ -86,6 +95,7 @@ class MainWindow(ttk.Frame):
         self._tree.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
 
         self._tree.grid(row=0, column=0, sticky="nsew")
+        self._tree.bind("<Double-1>", self._handle_double_click)
         y_scroll.grid(row=0, column=1, sticky="ns")
         x_scroll.grid(row=1, column=0, sticky="ew")
         table_frame.rowconfigure(0, weight=1)
@@ -105,6 +115,33 @@ class MainWindow(ttk.Frame):
         if not selected:
             return None
         return self._records_by_id.get(int(selected[0]))
+
+    def _handle_double_click(self, _event: tk.Event[tk.Misc]) -> None:
+        self._edit_selected()
+
+    def _add_skzi(self) -> None:
+        SkziForm(self._root, on_saved=self.refresh_table)
+
+    def _edit_selected(self) -> None:
+        record = self._get_selected_record()
+        if record is None:
+            messagebox.showinfo(
+                "Редактирование СКЗИ",
+                "Выберите запись СКЗИ в таблице.",
+                parent=self._root,
+            )
+            return
+
+        if record["status"] == db.STATUS_ISSUED:
+            messagebox.showwarning(
+                "Редактирование ограничено",
+                "Запись СКЗИ находится в статусе «Выдано».\n"
+                "Изменение владельца и даты выдачи выполняется через «Принять обратно».",
+                parent=self._root,
+            )
+            return
+
+        SkziForm(self._root, on_saved=self.refresh_table, record=record)
 
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""
