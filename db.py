@@ -62,12 +62,32 @@ def get_connection(db_path: str | None = None) -> sqlite3.Connection:
         )
 
     try:
-        conn = sqlite3.connect(target_path)
+        conn = sqlite3.connect(target_path, timeout=5.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
     except sqlite3.Error as exc:
         raise DatabaseError(f"Не удалось подключиться к базе данных: {exc}") from exc
+
+
+def verify_database(db_path: str | None = None) -> None:
+    """Проверяет доступность файла БД и наличие обязательных таблиц."""
+    required_tables = {"users", "skzi", "acts"}
+    try:
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+            existing = {row["name"] for row in rows}
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка проверки структуры базы данных: {exc}") from exc
+
+    missing = sorted(required_tables - existing)
+    if missing:
+        raise DatabaseError(
+            f"В базе данных отсутствуют таблицы: {', '.join(missing)}.\n"
+            "Удалите повреждённый файл БД и выполните: python init_db.py"
+        )
 
 
 def get_skzi(

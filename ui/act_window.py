@@ -214,7 +214,9 @@ class ActsHistoryWindow(tk.Toplevel):
     def _handle_escape(self, _event: tk.Event[tk.Misc]) -> None:
         self.destroy()
 
-    def _handle_double_click(self, _event: tk.Event[tk.Misc]) -> None:
+    def _handle_double_click(self, event: tk.Event[tk.Misc]) -> None:
+        if self._tree.identify_region(event.x, event.y) not in ("cell", "tree"):
+            return
         self._open_selected()
 
     def _load_acts(self) -> None:

@@ -166,7 +166,9 @@ class MainWindow(ttk.Frame):
             return None
         return self._records_by_id.get(int(selected[0]))
 
-    def _handle_double_click(self, _event: tk.Event[tk.Misc]) -> None:
+    def _handle_double_click(self, event: tk.Event[tk.Misc]) -> None:
+        if self._tree.identify_region(event.x, event.y) not in ("cell", "tree"):
+            return
         self._edit_selected()
 
     def _add_skzi(self) -> None:
