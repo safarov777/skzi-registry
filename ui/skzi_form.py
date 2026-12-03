@@ -2,12 +2,52 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
+import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any, Callable
 
 import db
 from ui.login_window import center_window
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def validate_skzi_fields(
+    skzi_type: str,
+    name: str,
+    serial: str,
+    cert_end: str,
+) -> str | None:
+    """Проверяет поля формы СКЗИ и возвращает текст ошибки или None."""
+    if skzi_type not in db.SKZI_TYPES:
+        return f"Выберите корректный тип СКЗИ: {', '.join(db.SKZI_TYPES)}."
+
+    if not name:
+        return "Поле «Наименование» не может быть пустым."
+
+    if not serial:
+        return "Поле «Серийный номер» не может быть пустым."
+
+    if len(serial) < 6:
+        return "Серийный номер должен содержать не менее 6 символов."
+
+    if not cert_end:
+        return "Укажите дату окончания сертификата в формате ГГГГ-ММ-ДД."
+
+    if not _DATE_RE.match(cert_end):
+        return "Дата окончания сертификата должна быть в формате ГГГГ-ММ-ДД (например, 2027-12-31)."
+
+    try:
+        parsed_date = datetime.strptime(cert_end, "%Y-%m-%d").date()
+    except ValueError:
+        return "Указана несуществующая календарная дата окончания сертификата."
+
+    if parsed_date < date.today():
+        return "Дата окончания сертификата не может быть в прошлом."
+
+    return None
 
 
 class SkziForm(tk.Toplevel):
@@ -88,6 +128,11 @@ class SkziForm(tk.Toplevel):
         name = self._name_var.get().strip()
         serial = self._serial_var.get().strip()
         cert_end = self._cert_end_var.get().strip()
+
+        error = validate_skzi_fields(skzi_type, name, serial, cert_end)
+        if error is not None:
+            messagebox.showwarning("Ошибка валидации", error, parent=self)
+            return
 
         try:
             if self._record is None:

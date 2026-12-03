@@ -133,7 +133,7 @@ def update_skzi(
     cert_end: str,
     db_path: str | None = None,
 ) -> None:
-    """Обновляет основные реквизиты записи СКЗИ."""
+    """Обновляет основные реквизиты записи СКЗИ (только для статуса «На складе»)."""
     sql = """
         UPDATE skzi
         SET type = ?, name = ?, serial = ?, cert_end = ?
@@ -141,10 +141,16 @@ def update_skzi(
     """
     try:
         with closing(get_connection(db_path)) as conn:
+            row = conn.execute("SELECT status FROM skzi WHERE id = ?", (skzi_id,)).fetchone()
+            if row is None:
+                raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+            if row["status"] == STATUS_ISSUED:
+                raise DatabaseError(
+                    "Редактирование записи в статусе «Выдано» ограничено. "
+                    "Смена владельца и даты выдачи выполняется через «Принять обратно»."
+                )
             with conn:
-                cursor = conn.execute(sql, (skzi_type, name, serial, cert_end, skzi_id))
-                if cursor.rowcount == 0:
-                    raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+                conn.execute(sql, (skzi_type, name, serial, cert_end, skzi_id))
     except sqlite3.IntegrityError as exc:
         if "serial" in str(exc).lower() or "unique" in str(exc).lower():
             raise DatabaseError(
