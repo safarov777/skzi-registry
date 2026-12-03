@@ -366,6 +366,25 @@ def issue_skzi(
         raise DatabaseError(f"Ошибка при оформлении выдачи СКЗИ: {exc}") from exc
 
 
+def return_skzi(skzi_id: int, db_path: str | None = None) -> None:
+    """Принимает СКЗИ обратно на склад: меняет статус на «На складе» и очищает владельца."""
+    try:
+        with closing(get_connection(db_path)) as conn:
+            row = conn.execute("SELECT status FROM skzi WHERE id = ?", (skzi_id,)).fetchone()
+            if row is None:
+                raise DatabaseError("Запись СКЗИ не найдена в базе данных.")
+            if row["status"] != STATUS_ISSUED:
+                raise DatabaseError("Выбранное СКЗИ уже находится на складе.")
+
+            with conn:
+                conn.execute(
+                    "UPDATE skzi SET status = ?, owner_id = NULL, issue_date = NULL WHERE id = ?",
+                    (STATUS_IN_STOCK, skzi_id),
+                )
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка при оформлении приёма СКЗИ: {exc}") from exc
+
+
 def get_acts(db_path: str | None = None) -> list[dict[str, Any]]:
     """Возвращает журнал оформленных актов выдачи СКЗИ."""
     sql = """

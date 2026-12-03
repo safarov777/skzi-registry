@@ -84,6 +84,10 @@ class MainWindow(ttk.Frame):
             side=tk.LEFT,
             padx=(0, 6),
         )
+        ttk.Button(toolbar, text="Принять обратно", command=self._return_selected).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
         ttk.Button(toolbar, text="Пользователи", command=self._open_users).pack(
             side=tk.LEFT,
@@ -209,6 +213,46 @@ class MainWindow(ttk.Frame):
             return
 
         ActPreviewWindow(self._root, act_data["act_number"], file_path, act_text)
+
+    def _return_selected(self) -> None:
+        record = self._get_selected_record()
+        if record is None:
+            messagebox.showinfo(
+                "Приём СКЗИ",
+                "Выберите запись СКЗИ со статусом «Выдано».",
+                parent=self._root,
+            )
+            return
+
+        if record["status"] != db.STATUS_ISSUED:
+            messagebox.showinfo(
+                "Приём СКЗИ",
+                "Выбранное СКЗИ уже находится на складе.",
+                parent=self._root,
+            )
+            return
+
+        confirmed = messagebox.askyesno(
+            "Подтверждение приёма",
+            f"Принять СКЗИ «{record['name']}» (серийный № {record['serial']}) "
+            f"обратно от {record['owner_fio'] or 'пользователя'}?",
+            parent=self._root,
+        )
+        if not confirmed:
+            return
+
+        try:
+            db.return_skzi(int(record["id"]))
+        except db.DatabaseError as exc:
+            messagebox.showerror("Ошибка приёма СКЗИ", str(exc), parent=self._root)
+            return
+
+        self.refresh_table()
+        messagebox.showinfo(
+            "СКЗИ принято",
+            f"СКЗИ «{record['name']}» возвращено на склад.",
+            parent=self._root,
+        )
 
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""
