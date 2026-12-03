@@ -7,7 +7,12 @@ from tkinter import messagebox, ttk
 from typing import Any
 
 import db
-from ui.act_window import IssueSkziDialog
+from ui.act_window import (
+    ActPreviewWindow,
+    ActsHistoryWindow,
+    IssueSkziDialog,
+    save_act_file,
+)
 from ui.login_window import center_window
 from ui.skzi_form import SkziForm
 from ui.user_form import UsersWindow
@@ -81,6 +86,10 @@ class MainWindow(ttk.Frame):
         )
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
         ttk.Button(toolbar, text="Пользователи", command=self._open_users).pack(
+            side=tk.LEFT,
+            padx=(0, 6),
+        )
+        ttk.Button(toolbar, text="Акты выдачи", command=self._open_acts).pack(
             side=tk.LEFT,
             padx=(0, 6),
         )
@@ -158,6 +167,9 @@ class MainWindow(ttk.Frame):
     def _open_users(self) -> None:
         UsersWindow(self._root, on_changed=self.refresh_table)
 
+    def _open_acts(self) -> None:
+        ActsHistoryWindow(self._root, current_user=self._current_user)
+
     def _issue_selected(self) -> None:
         record = self._get_selected_record()
         if record is None:
@@ -185,11 +197,18 @@ class MainWindow(ttk.Frame):
 
     def _on_skzi_issued(self, act_data: dict[str, Any]) -> None:
         self.refresh_table()
-        messagebox.showinfo(
-            "СКЗИ выдано",
-            f"Оформлена выдача СКЗИ (акт № {act_data['act_number']}).",
-            parent=self._root,
-        )
+        try:
+            file_path, act_text = save_act_file(act_data)
+        except OSError as exc:
+            messagebox.showerror(
+                "Ошибка сохранения акта",
+                f"СКЗИ выдано (акт № {act_data['act_number']}), "
+                f"но не удалось сохранить файл акта:\n{exc}",
+                parent=self._root,
+            )
+            return
+
+        ActPreviewWindow(self._root, act_data["act_number"], file_path, act_text)
 
     def refresh_table(self) -> None:
         """Обновляет таблицу СКЗИ актуальными данными из базы данных."""

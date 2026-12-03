@@ -364,3 +364,36 @@ def issue_skzi(
             }
     except sqlite3.Error as exc:
         raise DatabaseError(f"Ошибка при оформлении выдачи СКЗИ: {exc}") from exc
+
+
+def get_acts(db_path: str | None = None) -> list[dict[str, Any]]:
+    """Возвращает журнал оформленных актов выдачи СКЗИ."""
+    sql = """
+        SELECT
+            a.id,
+            a.act_number,
+            a.act_date,
+            u.fio AS user_fio,
+            u.department AS user_department,
+            u.position AS user_position,
+            s.type AS skzi_type,
+            s.name AS skzi_name,
+            s.serial AS skzi_serial,
+            s.cert_end AS skzi_cert_end
+        FROM acts a
+        JOIN users u ON u.id = a.user_id
+        JOIN skzi s ON s.id = a.skzi_id
+        ORDER BY a.id DESC
+    """
+    try:
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(sql).fetchall()
+            org = load_config()["organization"]
+            result = []
+            for row in rows:
+                item = dict(row)
+                item["organization"] = org
+                result.append(item)
+            return result
+    except sqlite3.Error as exc:
+        raise DatabaseError(f"Ошибка чтения журнала актов: {exc}") from exc
